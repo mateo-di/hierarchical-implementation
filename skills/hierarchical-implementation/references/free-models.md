@@ -7,9 +7,7 @@ not, because a free-model run is another session. A free model is never a blocke
 - Write the brief to a file outside the worktree, such as the session scratchpad: before a
   worker is logged the gate denies the driver's writes in the worktree. Give it an Agent
   worker's brief, with every file the unit may create or change listed by exact path, and add:
-  it is a lane worker this session reviews; it spawns no agents and does not commit. The example
-  agent's own prompt tells it to declare those paths when opencode's delegation gate asks for a
-  plan, so the brief needs no line about that gate.
+  it is a lane worker this session reviews; it spawns no agents and does not commit.
 - Run `<the skill's directory>/scripts/free-models.sh run <worktree> <name> <brief-file>` with
   `run_in_background`, since a unit outlasts the foreground time limit. Pass each argument as one
   plain word, never chained with another command, or the gate does not see the worker. The run
