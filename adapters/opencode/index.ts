@@ -103,7 +103,10 @@ export default Plugin.define({
       const available = state.available()
       if (available.length === routes.length) return
       const order = available.map(r => r.agent).join(" → ") || "none; stop"
-      event.system.push({ type: "text", text: `HI cooldown in effect. Remaining eligible order: ${order}.` })
+      event.system.push({
+        type: "text",
+        text: `A previous provider failure triggered an HI cooldown. For new attempts only, use this remaining order: ${order}. The attempt that triggered the cooldown was eligible when launched.`,
+      })
     })
     await ctx.tool.hook("execute.before", async ({ tool, input }) => {
       if (tool === "subagent")
