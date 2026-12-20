@@ -158,9 +158,13 @@ remain the defaults.
 
 ## Harness tool mapping
 
-When the OpenCode adapter supplies a native routing order, use that order for editing
-units instead of `general` or `HI_FREE_WORKERS`. Respect an explicit model pin. Wait
-for the child to finish before switching providers, and keep corrections on its `sessionID`.
+When the OpenCode adapter supplies a native routing order, it takes precedence over the
+default editing worker and `HI_FREE_WORKERS`. Use the local order and skip workers on
+cooldown. Wait for the child to finish and inspect partial edits before switching.
+Skip the shared quota group on exhaustion, or just the failed model for a model outage.
+Stop on permission denial, cancellation, uncertain state or no eligible workers. Keep
+corrections on the same `sessionID`. An explicit model request runs once, outside the
+rotation. Never edit the user's routing file to make a failed attempt work.
 
 The procedure above is written in Claude Code's tool names. On other CLIs, use the matching
 native tool (or `free-models.sh` when `HI_FREE_WORKERS=1`, or record `no-subagents` when the

@@ -63,20 +63,50 @@ Requirements for all CLIs: `bash` 3.2 or newer, `git`, `jq` (plus Node.js 22+ or
 
 #### OpenCode worker routing (opt-in)
 
-The default OpenCode install above is unchanged. To let the adapter create and route the reserved `hi-*` worker agents, use the standalone plugin object instead of the string entry:
+The default OpenCode install above is unchanged. Use the standalone plugin object to read the machine file:
 
 ```json
 {
   "package": "file:///path/to/hierarchical-implementation/adapters/opencode",
-  "options": {
-    "workerRouting": "astra-deepseek"
-  }
+  "options": { "workerRouting": true }
 }
 ```
 
-This runs Plan/Build on Astra 6.3 High and native HI workers on High, in order: `hi-go` (DeepSeek Flash 1214 Go), `hi-free` (DeepSeek Flash 1214 Free), optional `hi-vdeep` (Vercel Flash 1214) then `hi-vglm` (Vercel GLM 5.3), `hi-glm` (OpenRouter GLM 5.3 free), `hi-intellect` (OpenRouter Intellect 4 free), and `hi-terra` (Terra 6.1). It requires OpenAI subscription OAuth and Go Use balance off; verify each provider's data policies before sending code. The driver handles fallback through the instructions, checks quota, keeps the same session for code corrections, and stops on permission denials or cancellation.
+`workerRouting: true` enables only `${XDG_CONFIG_HOME:-~/.config}/hierarchical-implementation/opencode.json`; there is no built-in preset. Run `/reload` after creating or editing the file or options. An invalid file stops routing with an error.
 
-Set `"vercel": "token-pass"` inside `options` only with a verified scoped Vercel key, never a normal paid key; without it no Vercel route is used. Verified live, an explicit OpenCode agent model overrides the preset: Plan/Build default to Astra 6.3 High, and existing model pins on Plan/Build and the reserved `hi-*` agent IDs must be removed to use the profile defaults. The eligibility list is evaluated at plugin setup, so reload after catalog changes. `hi-*` agent IDs are reserved by routing. Other clients and the default behavior are unchanged, and custom `workerAgents` remain additive.
+Onboarding CLI (Node.js 22.18+, built-ins only):
+
+```bash
+node scripts/opencode-routing.ts list                  # read-only shortlist
+node scripts/opencode-routing.ts list --all            # every enabled tool-capable model
+node scripts/opencode-routing.ts list --provider ID    # filter one detected provider
+node scripts/opencode-routing.ts init [--force]        # interactive; atomic 0600 write
+```
+
+`list` groups enabled tool-capable models by detected provider; the shortlist shows up to five per provider (cheapest free, DeepSeek Flash/Fast or other DeepSeek, Sonnet, Terra, then cheapest fill). `--all` and exact refs always work. For `opencode-go` it shows rolling/weekly/monthly allowance percent and limited flags, or `unknown`, without inferring credit status. Prices are catalog USD per million tokens or `unknown`; availability and billing are not verified.
+
+`init` accepts a shortlist number or any exact `provider/id#optionalVariant` (asking a variant for numbered choices), then an optional main and ordered workers `hi-1`, `hi-2`, ... (at least one). Main and a worker may share a model; workers must be unique. It shows prices and requires explicit `y` confirmation for non-free or unknown-priced models, including main; paid models are never auto-selected. Non-free workers need `subscription` (only an independently confirmed capped plan with no overage, or OAuth) or `metered`. EOF cancels without writing; existing files need `--force`.
+
+Example (refs must exist in your catalog):
+
+```json
+{
+  "main": "openai/gpt-6.3-astra#high",
+  "workers": [
+    { "agent": "hi-1", "model": "opencode/deepseek-v4.1-flash-free#high", "billing": "free" },
+    { "agent": "hi-2", "model": "openai/gpt-6.1-terra#high", "billing": "subscription", "nameIncludes": "Terra" },
+    { "agent": "hi-3", "model": "openrouter/z-ai/glm-5.3:free#high", "billing": "free", "quotaGroup": "openrouter" }
+  ]
+}
+```
+
+- `main` is optional and defaults to your inherited OpenCode model. Explicit Plan/Build pins win; conflicting `hi-*` pins are blocked. Remove old `hi-*` pins to use the file.
+- Worker `agent` IDs match `hi-[a-z0-9][a-z0-9-]*` and are unique; `model` is exact `provider/id#optionalVariant`; `billing` is `free|subscription|metered`; `quotaGroup` defaults to the model's `providerID`; `nameIncludes` is an optional filter. Edit the JSON and run `/reload`.
+- `free` requires zero catalog cost in every tier. Billing labels are declarations, not enforcement: subscription plans, account restrictions, quota, data policies and overage settings are external and must be verified with each provider before sending code.
+- The adapter registers resolved workers as subagent agents, sets their models, denies `subagent` and `external_directory`, and injects instructions. `options.workerAgents` stays additive; `hi-*` IDs are reserved.
+- The session retry hook stops retrying a failed agent. On 429/quota it blocks that worker and its whole `quotaGroup`; on a model outage it blocks only that worker, for `retryAfterMs` or 60s by default, in memory per plugin. The driver relaunches on the next eligible worker after confirming the prior writer stopped; corrections keep the same session and are not rotated.
+
+Migrate from `"workerRouting": "astra-deepseek"`: use `"workerRouting": true`, create the file with `init` or by hand, remove old `hi-*` pins you want the file to control, and drop preset options such as `"vercel": "token-pass"`.
 
 ### Upgrading from a manual install
 
@@ -188,6 +218,7 @@ Free models come and go, and some providers keep or train on prompts. Check each
 bash hooks/hierarchical-implementation-gate.test.sh
 bash hooks/multi-cli-gate.test.sh
 node --test adapters/opencode/gate-client.test.ts adapters/opencode/worker-routing.test.ts adapters/omp-pi/gate-client.test.ts
+node --test scripts/opencode-routing.test.ts
 bash "$PWD/skills/hierarchical-implementation/scripts/free-models.test.sh"
 node --test skills/hierarchical-implementation/scripts/acp-worker.test.mjs
 ```
