@@ -61,6 +61,23 @@ Clone this repository (for example to `~/vscode/hierarchical-implementation`), m
 
 Requirements for all CLIs: `bash` 3.2 or newer, `git`, `jq` (plus Node.js 22+ or Bun for the OpenCode and OMP/Pi TypeScript adapters).
 
+#### OpenCode worker routing (opt-in)
+
+The default OpenCode install above is unchanged. To let the adapter create and route the reserved `hi-*` worker agents, use the standalone plugin object instead of the string entry:
+
+```json
+{
+  "package": "file:///path/to/hierarchical-implementation/adapters/opencode",
+  "options": {
+    "workerRouting": "astra-deepseek"
+  }
+}
+```
+
+This runs Plan/Build on Astra 6.3 High and native HI workers on High, in order: `hi-go` (DeepSeek Flash 1214 Go), `hi-free` (DeepSeek Flash 1214 Free), optional `hi-vdeep` (Vercel Flash 1214) then `hi-vglm` (Vercel GLM 5.3), `hi-glm` (OpenRouter GLM 5.3 free), `hi-intellect` (OpenRouter Intellect 4 free), and `hi-terra` (Terra 6.1). It requires OpenAI subscription OAuth and Go Use balance off; verify each provider's data policies before sending code. The driver handles fallback through the instructions, checks quota, keeps the same session for code corrections, and stops on permission denials or cancellation.
+
+Set `"vercel": "token-pass"` inside `options` only with a verified scoped Vercel key, never a normal paid key; without it no Vercel route is used. Verified live, an explicit OpenCode agent model overrides the preset: Plan/Build default to Astra 6.3 High, and existing model pins on Plan/Build and the reserved `hi-*` agent IDs must be removed to use the profile defaults. The eligibility list is evaluated at plugin setup, so reload after catalog changes. `hi-*` agent IDs are reserved by routing. Other clients and the default behavior are unchanged, and custom `workerAgents` remain additive.
+
 ### Upgrading from a manual install
 
 Earlier versions were copied into `~/.claude` by hand. Remove those copies, or two gates with different rules will run side by side:
@@ -170,7 +187,7 @@ Free models come and go, and some providers keep or train on prompts. Check each
 ```bash
 bash hooks/hierarchical-implementation-gate.test.sh
 bash hooks/multi-cli-gate.test.sh
-node --test adapters/opencode/gate-client.test.ts adapters/omp-pi/gate-client.test.ts
+node --test adapters/opencode/gate-client.test.ts adapters/opencode/worker-routing.test.ts adapters/omp-pi/gate-client.test.ts
 bash "$PWD/skills/hierarchical-implementation/scripts/free-models.test.sh"
 node --test skills/hierarchical-implementation/scripts/acp-worker.test.mjs
 ```
