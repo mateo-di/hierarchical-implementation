@@ -158,6 +158,10 @@ remain the defaults.
 
 ## Harness tool mapping
 
+When the OpenCode adapter supplies a native routing order, use that order for editing
+units instead of `general` or `HI_FREE_WORKERS`. Respect an explicit model pin. Wait
+for the child to finish before switching providers, and keep corrections on its `sessionID`.
+
 The procedure above is written in Claude Code's tool names. On other CLIs, use the matching
 native tool (or `free-models.sh` when `HI_FREE_WORKERS=1`, or record `no-subagents` when the
 harness has no subagent tool):
