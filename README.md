@@ -63,42 +63,62 @@ Requirements for all CLIs: `bash` 3.2 or newer, `git`, `jq` (plus Node.js 22+ or
 
 #### OpenCode worker routing (opt-in)
 
-The default OpenCode install above is unchanged. Use the standalone plugin object to read the machine file:
+Choose the Plan/Build model and the order of worker fallbacks on each machine. HI has no built-in routing preset. The default installation above runs the gate without changing your models.
 
-```json
-{
-  "package": "file:///path/to/hierarchical-implementation/adapters/opencode",
-  "options": { "workerRouting": true }
-}
-```
-
-`workerRouting: true` enables only `${XDG_CONFIG_HOME:-~/.config}/hierarchical-implementation/opencode.json`; there is no built-in preset. Run `/reload` after creating or editing the file or options. An invalid file stops routing with an error.
-
-Onboarding CLI (Node.js 22.18+, built-ins only):
+**1. Create your profile.** From the repository root, use the OpenCode CLI and Node.js 22.18+:
 
 ```bash
 node scripts/opencode-routing.ts list                  # read-only shortlist
 node scripts/opencode-routing.ts list --all            # every enabled tool-capable model
-node scripts/opencode-routing.ts list --provider ID    # filter one detected provider
-node scripts/opencode-routing.ts init [--force]        # interactive; atomic 0600 write
+node scripts/opencode-routing.ts list --provider ID    # replace ID with a detected provider
+node scripts/opencode-routing.ts init                  # interactive; atomic 0600 write
 ```
+
+`init` writes `~/.config/hierarchical-implementation/opencode.json` (under `$XDG_CONFIG_HOME` when set). Keep credentials in OpenCode. To change the order later, move entries in `workers` and run `/reload`. Use `init --force` only to replace the whole profile.
+
+**2. Enable routing.** In `~/.config/opencode/opencode.json(c)`, replace the HI string in the existing `plugins` array with the object below. Use the absolute path to your installed adapter and keep other plugins in the array.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "file:///path/to/hierarchical-implementation/adapters/opencode",
+      "options": { "workerRouting": true }
+    }
+  ]
+}
+```
+
+**3. Verify in the project where you work.** Run `/reload`, then ask a new Plan or Build session: “Report the HI worker order and shared quota groups from your instructions. Do not call tools.” Compare the answer with your profile. To test execution after checking billing, ask Build to send a single `Reply only OK` task to the first eligible worker and inspect the model and variant in the child session.
+
+If a worker is missing, check `list --all`, tool support, variant, `nameIncludes` and pricing. HI resolves workers again when OpenCode rebuilds agents, including providers loaded after plugin setup. If a project still shows an old order, check its [OpenCode overrides](https://opencode.ai/docs/config#locations) and reload there. An unreadable or invalid profile, or an unavailable explicit `main`, stops routing. An unavailable worker is skipped.
+
+##### Choosing models and costs
 
 `list` groups enabled tool-capable models by detected provider; the shortlist shows up to five per provider (cheapest free, DeepSeek Flash/Fast or other DeepSeek, Sonnet, Terra, then cheapest fill). `--all` and exact refs always work. For `opencode-go` it shows rolling/weekly/monthly allowance percent and limited flags, or `unknown`, without inferring credit status. Prices are catalog USD per million tokens or `unknown`; availability and billing are not verified.
 
 `init` accepts a shortlist number or any exact `provider/id#optionalVariant` (asking a variant for numbered choices), then an optional main and ordered workers `hi-1`, `hi-2`, ... (at least one). Main and a worker may share a model; workers must be unique. It shows prices and requires explicit `y` confirmation for non-free or unknown-priced models, including main; paid models are never auto-selected. Non-free workers need `subscription` (only an independently confirmed capped plan with no overage, or OAuth) or `metered`. EOF cancels without writing; existing files need `--force`.
 
-Example (refs must exist in your catalog):
+##### Example: capped plans and free fallbacks
+
+This example assumes Go balance spending is off, the Vercel credential is restricted to Token Pass with no paid fallback, and OpenAI uses subscription OAuth. Verify those conditions on each machine or omit the affected routes. Use only models in your catalog.
 
 ```json
 {
   "main": "openai/gpt-6.3-astra#high",
   "workers": [
-    { "agent": "hi-1", "model": "opencode/deepseek-v4.1-flash-free#high", "billing": "free" },
-    { "agent": "hi-2", "model": "openai/gpt-6.1-terra#high", "billing": "subscription", "nameIncludes": "Terra" },
-    { "agent": "hi-3", "model": "openrouter/z-ai/glm-5.3:free#high", "billing": "free", "quotaGroup": "openrouter" }
+    { "agent": "hi-go", "model": "opencode-go/deepseek-v4.1-flash#high", "billing": "subscription", "nameIncludes": "1214" },
+    { "agent": "hi-free", "model": "opencode/deepseek-v4.1-flash-free#high", "billing": "free", "nameIncludes": "1214" },
+    { "agent": "hi-vdeep", "model": "vercel/deepseek/deepseek-v4.1-flash-1214#high", "billing": "subscription", "nameIncludes": "1214" },
+    { "agent": "hi-vglm", "model": "vercel/zai/glm-5.3#high", "billing": "subscription" },
+    { "agent": "hi-glm", "model": "openrouter/z-ai/glm-5.3:free#high", "billing": "free" },
+    { "agent": "hi-intellect", "model": "openrouter/prime-intellect/intellect-4:free#high", "billing": "free" },
+    { "agent": "hi-terra", "model": "openai/gpt-6.1-terra#high", "billing": "subscription" }
   ]
 }
 ```
+
+With this order, a 429 from `hi-vdeep` skips both Vercel workers and moves to `hi-glm`. A model outage on `hi-vdeep` leaves `hi-vglm` eligible. The two OpenRouter workers also share a quota group. A permission denial or cancellation stops the attempt.
 
 - `main` is optional and defaults to your inherited OpenCode model. Explicit Plan/Build pins win; conflicting `hi-*` pins are blocked. Remove old `hi-*` pins to use the file.
 - Worker `agent` IDs match `hi-[a-z0-9][a-z0-9-]*` and are unique; `model` is exact `provider/id#optionalVariant`; `billing` is `free|subscription|metered`; `quotaGroup` defaults to the model's `providerID`; `nameIncludes` is an optional filter. Edit the JSON and run `/reload`.
