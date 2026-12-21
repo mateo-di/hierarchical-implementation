@@ -1,7 +1,7 @@
 import { Model, Plugin, Provider } from "@opencode/plugin"
 
 import { setupOpenCodeGate, type OpenCodeSessionInfo } from "./gate-client.ts"
-import { checkWorker, cooldowns, loadRouting, resolveRouting, routingInstructions, type ModelRef } from "./worker-routing.ts"
+import { checkWorker, cooldowns, loadRouting, resolveRouting, routingInstructions, type CatalogModel, type ModelRef } from "./worker-routing.ts"
 
 function modelRef({ providerID, id, variant }: ModelRef) {
   return {
@@ -18,23 +18,26 @@ export default Plugin.define({
     const sessionInput = (sessionID: string): SessionInput => ({ sessionID: sessionID as SessionInput["sessionID"] })
 
     const enabled = ctx.options.workerRouting
-    let routing: ReturnType<typeof resolveRouting> = { main: undefined, routes: [] }
+    let config: ReturnType<typeof loadRouting> | undefined
+    let catalog: readonly CatalogModel[] = []
     let problem: string | undefined
     if (enabled) {
       try {
         if (enabled !== true) throw new Error("Replace the old preset with workerRouting: true and run scripts/opencode-routing.ts init")
-        const config = loadRouting()
-        const catalog = await ctx.model.list().catch(() => { throw new Error("Cannot read the OpenCode model catalog") })
-        routing = resolveRouting(config, catalog.data)
+        config = loadRouting()
+        // Providers from the user's config can arrive after plugin setup.
+        await ctx.model.transform(editor => { catalog = editor.list() })
+        catalog = (await ctx.model.list()).data
       } catch (error) {
-        problem = error instanceof Error ? error.message : "Cannot load local worker routing"
+        problem = config ? "Cannot read the OpenCode model catalog" :
+          error instanceof Error ? error.message : "Cannot load local worker routing"
+        config = undefined
       }
     }
-    const { main, routes } = routing
     const workerAgents = Array.isArray(ctx.options.workerAgents)
       ? ctx.options.workerAgents.filter((agent): agent is string => typeof agent === "string" && agent.length > 0)
       : []
-    workerAgents.push(...routes.map(route => route.agent))
+    if (config) workerAgents.push(...config.workers.map(worker => worker.agent))
     await setupOpenCodeGate({
       workerAgents,
       session: {
@@ -69,8 +72,22 @@ export default Plugin.define({
     })
 
     if (!enabled) return
-    const policy = problem ? `HI routing unavailable: ${problem}. Stop and report before delegating.` : routingInstructions(routes)
+    const routes: ReturnType<typeof resolveRouting>["routes"] = []
+    const state = cooldowns(routes)
     await ctx.agent.transform((editor) => {
+      let main: ModelRef | undefined
+      let issue = problem
+      routes.length = 0
+      if (config) {
+        try {
+          const resolved = resolveRouting(config, catalog)
+          main = resolved.main
+          routes.push(...resolved.routes)
+        } catch (error) {
+          issue = error instanceof Error ? error.message : "Cannot resolve local worker routing"
+        }
+      }
+      const policy = issue ? `HI routing unavailable: ${issue}. Stop and report before delegating.` : routingInstructions(routes)
       for (const id of ["plan", "build"]) {
         if (!editor.get(id)) continue
         editor.update(id, (agent) => {
@@ -94,7 +111,6 @@ export default Plugin.define({
       }
     })
 
-    const state = cooldowns(routes)
     await ctx.session.hook("retry", (event) => {
       if (state.record(event.agent, event.error)) event.decision = { retry: false }
     })
